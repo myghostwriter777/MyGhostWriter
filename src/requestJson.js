@@ -1,8 +1,8 @@
 // Bound the entire request, including body decoding. Some embedded browsers
 // don't reject a stalled body when aborted, so the deadline also settles locally.
-export async function requestJson(url, options = {}, { signal, timeoutMs = 120000 } = {}) {
+export async function requestJson(url, options = {}, { signal, timeoutMs = 180000 } = {}) {
   const controller = new AbortController();
-  const duration = Number.isFinite(Number(timeoutMs)) ? Math.max(1, Number(timeoutMs)) : 120000;
+  const duration = Number.isFinite(Number(timeoutMs)) ? Math.max(1, Number(timeoutMs)) : 180000;
   let timer, cancel;
   const stopped = new Promise((_, reject) => {
     cancel = () => {

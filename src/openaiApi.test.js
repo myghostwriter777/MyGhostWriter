@@ -48,8 +48,14 @@ describe("Studio AI API route",()=>{
     const [,options]=global.fetch.mock.calls[0];
     const payload=JSON.parse(options.body);
     expect(options.headers["x-api-key"]).toBe("test-key");
-    expect(payload.model).toBe("claude-sonnet-4-6");
-    expect(payload.max_tokens).toBe(16000);
+    expect(payload.model).toBe("claude-opus-5-5");
+    // 16000 visible tokens plus room for medium-effort thinking.
+    expect(payload.max_tokens).toBe(20096);
+    expect(payload.output_config).toEqual({effort:"medium"});
+    expect(payload.fallbacks).toBe("default");
+    expect(options.headers["anthropic-beta"]).toBe("server-side-fallback-2026-07-01");
+    expect(payload.thinking).toBeUndefined();
+    expect(payload.temperature).toBeUndefined();
     expect(payload.metadata.user_id).toMatch(/^[a-f0-9]{64}$/);
     expect(payload.messages[0].content.map(item=>item.type)).toEqual(["image","document","text"]);
     expect(payload.messages[0].content[1].title).toBe("resume.txt");
@@ -92,7 +98,8 @@ describe("Studio AI API route",()=>{
     const request=JSON.parse(global.fetch.mock.calls[0][1].body);
     expect(request.output_config.format.schema.properties.score).toEqual({type:"integer"});
     expect(request.output_config.format.schema.required).toEqual(["score","summary","signals"]);
-    expect(request.max_tokens).toBe(1400);
+    expect(request.max_tokens).toBe(1400+2048);
+    expect(request.output_config.effort).toBe("low");
     expect(request.tools).toBeUndefined();
   });
 
@@ -107,7 +114,7 @@ describe("Studio AI API route",()=>{
       expect(request.messages[0].content.slice(0,2).map(item=>item.type)).toEqual(["document","document"]);
       if(mode==="portfolio-create")expect(request.output_config.format.schema.required).toEqual(["title","introduction","sections","checklist"]);
       if(mode==="portfolio-review")expect(request.output_config.format.schema.properties.criteria.items.properties.name.enum).toEqual(["Content","Structure","Evidence","Presentation","Accuracy"]);
-      if(mode==="portfolio-chat")expect(request.output_config).toBeUndefined();
+      if(mode==="portfolio-chat")expect(request.output_config).toEqual({effort:"medium"});
     }
   });
 
@@ -133,6 +140,9 @@ describe("Studio AI API route",()=>{
     const payload=JSON.parse(options.body);
     expect(payload.model).toBe("claude-haiku-4-5-20251001");
     expect(payload.max_tokens).toBe(240);
+    expect(payload.fallbacks).toBeUndefined();
+    expect(payload.output_config.effort).toBeUndefined();
+    expect(options.headers["anthropic-beta"]).toBeUndefined();
     const schema=payload.output_config.format.schema;
     expect(schema.required).toEqual(["lines","needsReply","heard","options"]);
     expect(schema.properties.lines.items.properties.speaker.enum).toEqual(["other","you","unclear"]);
@@ -160,7 +170,7 @@ describe("Studio AI API route",()=>{
     const payload=JSON.parse(options.body);
     expect(payload.output_config.format.type).toBe("json_schema");
     expect(payload.output_config.format.schema.properties.quiz.items.properties.type.enum).toEqual(["multiple_choice","short_answer"]);
-    expect(payload.max_tokens).toBe(12000);
+    expect(payload.max_tokens).toBe(12000+4096);
   });
 
   test("constrains researched slide decks to detailed visual cards and sources",async()=>{
@@ -194,7 +204,8 @@ describe("Studio AI API route",()=>{
     const req={method:"POST",body:{system:"Research carefully.",user:"Compare the evidence.",mode:"deep-research",use_search:true,search_depth:8,max_output_tokens:9000}};const res=mockResponse();
     await handler(req,res);
     const payload=JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(payload.tools).toEqual([{type:"web_search_20250305",name:"web_search",max_uses:8}]);
+    expect(payload.tools).toEqual([{type:"web_search_20260318",name:"web_search",max_uses:8}]);
+    expect(payload.output_config.effort).toBe("high");
     expect(res.body).toEqual({output_text:"Evidence-based conclusion.",sources:[{url:"https://example.edu/paper",title:"Primary study"}]});
   });
 

@@ -28,6 +28,10 @@ Settings → AI output language applies immediately to subsequent generations, f
 
 Essay and Academic Draft request plain text and remove Markdown heading and emphasis markers before display, copying, and history storage. Meaningful symbols such as C#, hashtags, and arithmetic remain intact.
 
+## AI model
+
+Writing, research, study, presentation and slide tools run on Claude Opus 5.5 (`claude-opus-5-5`), set in `api/_lib/generation.js`. Opus 5.5 always thinks before answering; each tool sets its `effort` (Deep Research `high`, AI-content estimates `low`, everything else `medium`), and the server adds room for that thinking on top of each tool's output budget. Requests opt into Anthropic's server-side refusal fallbacks, so a request declined by a safety classifier is retried on a fallback model within the same call. Meeting Assist keeps Claude Haiku 4.5 for fast live replies. Older clients that still send a previous model name are served by the current model.
+
 ## Free Deep Research
 
 Deep Research is available as a standalone free tool for general topics, with up to 4–10 searches, visible source links, History, and follow-up research. Follow-ups attach the complete report as a UTF-8 document instead of putting it into the limited system prompt. Research remains dependent on the configured server AI provider; the free product tier does not remove provider usage costs.

@@ -1,3 +1,25 @@
+// The model behind every writing tool. Claude Opus 5.5 always thinks before it
+// answers; `effort` (low | medium | high | xhigh | max) sets how hard. Its
+// thinking tokens count against max_tokens, so each request gets extra room on
+// top of the visible output budget the tool asked for.
+const APP_MODEL = "claude-opus-5-5";
+const WEB_SEARCH_TOOL_TYPE = "web_search_20260318";
+const FALLBACK_BETA = "server-side-fallback-2026-07-01";
+const THINKING_HEADROOM = { low: 2048, medium: 4096, high: 8192 };
+
+// Applies the app model's request settings. When a safety classifier declines
+// a request, `fallbacks: "default"` lets Anthropic retry it on a suitable
+// fallback model within the same call instead of returning an empty refusal.
+function withAppModel(body, { effort = "medium", outputTokens } = {}) {
+  return {
+    ...body,
+    model: APP_MODEL,
+    max_tokens: outputTokens + (THINKING_HEADROOM[effort] || THINKING_HEADROOM.medium),
+    output_config: { ...(body.output_config || {}), effort },
+    fallbacks: "default",
+  };
+}
+
 // Keep provider work inside the browser/serverless lifetime, including reading
 // the response body. A disconnected browser must not leave paid work running.
 function createGenerationDeadline(req, res, timeoutMs) {
@@ -29,6 +51,7 @@ async function requestAnthropic(body, apiKey, signal, maxContinuations = 2) {
         "Content-Type": "application/json",
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
+        ...(body.fallbacks ? { "anthropic-beta": FALLBACK_BETA } : {}),
       },
       signal,
       body: JSON.stringify(requestBody),
@@ -53,4 +76,4 @@ async function requestAnthropic(body, apiKey, signal, maxContinuations = 2) {
   }
 }
 
-module.exports = { createGenerationDeadline, requestAnthropic };
+module.exports = { APP_MODEL, WEB_SEARCH_TOOL_TYPE, withAppModel, createGenerationDeadline, requestAnthropic };

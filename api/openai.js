@@ -1,12 +1,12 @@
 import { createHash } from "crypto";
-import { createGenerationDeadline, requestAnthropic } from "./_lib/generation";
+import { WEB_SEARCH_TOOL_TYPE, withAppModel, createGenerationDeadline, requestAnthropic } from "./_lib/generation";
 
 // Text-only requests, especially Meeting Assist, do not need the DOCX parser.
 let mammothPromise;
 const loadMammoth = () => mammothPromise || (mammothPromise = import("mammoth").then(module => module.default || module));
 
 export const config = {
-  maxDuration: 150,
+  maxDuration: 300,
   api: {
     bodyParser: {
       sizeLimit: "12mb",
@@ -14,8 +14,12 @@ export const config = {
   },
 };
 
-const MODEL = "claude-sonnet-4-6";
+// Meeting Assist answers live, so it keeps a fast model; every other tool runs
+// on the app model (see api/_lib/generation.js).
 const MEETING_MODEL = "claude-haiku-4-5-20251001";
+// How hard the app model thinks per tool: research benefits from more thought,
+// a short style estimate needs little. Everything else uses medium.
+const EFFORT_BY_MODE = { "deep-research": "high", "ai-detection": "low" };
 const MAX_OUTPUT_TOKENS = 16000;
 const MAX_FILES = 6;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -380,16 +384,15 @@ export default async function handler(req, res) {
     ? Math.max(minimumOutputTokens, Math.min(Math.floor(requestedTokens), MAX_OUTPUT_TOKENS))
     : 5000;
 
-  const requestBody = {
-    model: isMeetingRequest ? MEETING_MODEL : MODEL,
-    system,
-    messages: [{ role: "user", content }],
-    max_tokens: maxOutputTokens,
-  };
+  const baseRequest = { system, messages: [{ role: "user", content }] };
+  const requestBody = isMeetingRequest
+    ? { ...baseRequest, model: MEETING_MODEL, max_tokens: maxOutputTokens }
+    : withAppModel(baseRequest, { effort: EFFORT_BY_MODE[body.mode] || "medium", outputTokens: maxOutputTokens });
 
   const structuredSchema = Object.prototype.hasOwnProperty.call(STRUCTURED_OUTPUTS, body.mode) ? STRUCTURED_OUTPUTS[body.mode] : null;
   if (structuredSchema) {
     requestBody.output_config = {
+      ...requestBody.output_config,
       format: { type: "json_schema", schema: structuredSchema },
     };
   }
@@ -403,7 +406,7 @@ export default async function handler(req, res) {
       ? Math.max(4, Math.min(10, Number.isFinite(requestedSearchDepth) ? Math.floor(requestedSearchDepth) : 6))
       : 3;
     requestBody.tools = [
-      { type: "web_search_20250305", name: "web_search", max_uses: maxSearchUses },
+      { type: WEB_SEARCH_TOOL_TYPE, name: "web_search", max_uses: maxSearchUses },
     ];
   }
 
@@ -415,7 +418,7 @@ export default async function handler(req, res) {
     };
   }
 
-  const deadline = createGenerationDeadline(req, res, isMeetingRequest ? 25000 : body.mode === "deep-research" ? 140000 : 110000);
+  const deadline = createGenerationDeadline(req, res, isMeetingRequest ? 25000 : body.mode === "deep-research" ? 285000 : 170000);
   let response, data, responseParts;
   try {
     ({ response, data, responseParts } = await requestAnthropic(requestBody, apiKey, deadline.signal));

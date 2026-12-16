@@ -1,7 +1,7 @@
-import { createGenerationDeadline, requestAnthropic } from "./_lib/generation";
+import { WEB_SEARCH_TOOL_TYPE, withAppModel, createGenerationDeadline, requestAnthropic } from "./_lib/generation";
 
 export const config = {
-  maxDuration: 120,
+  maxDuration: 180,
   api: {
     bodyParser: {
       sizeLimit: "10mb",
@@ -15,20 +15,24 @@ export const config = {
  * HARDENED: the previous version forwarded ANY request body verbatim, which
  * let anyone who found the endpoint run arbitrary models / huge requests on
  * our API key. Now only the request shapes our app actually sends are allowed:
- *  - model must be on the allowlist
+ *  - model must be on the allowlist; the server always runs the app model
  *  - max_tokens is capped
  *  - tools (if present) may only be Anthropic's server-side web_search tool
  *    (used by Story Guide to research recent books/movies past the model's
  *    training data)
  */
 
+// Names the app has sent. Older installs (a cached web build or the Play app)
+// can still send a previous name; every one is served by the app model.
 const ALLOWED_MODELS = new Set([
-  "claude-sonnet-4-6", // current app model
-  "claude-sonnet-4-5", // previous model, kept for one-flag rollback
+  "claude-opus-5-5", // current app model
+  "claude-sonnet-4-6",
+  "claude-sonnet-4-5",
 ]);
 const MAX_TOKENS_CAP = 8192;
 const MAX_MESSAGE_CHARS = 120000;
-const WEB_SEARCH_TYPE = "web_search_20250305";
+// Older clients send the previous web search version; both map to the current one.
+const WEB_SEARCH_TYPES = new Set(["web_search_20250305", WEB_SEARCH_TOOL_TYPE]);
 
 const sendError = (res, status, message) => res.status(status).json({ error: { type: "generation_error", message } });
 
@@ -103,29 +107,27 @@ export default async function handler(req, res) {
   // Cap rather than reject oversized max_tokens (edge case: a future frontend
   // bump shouldn't hard-fail; it just gets clamped).
   const maxTokens = Number.isFinite(body.max_tokens) && body.max_tokens >= 1 ? Math.floor(body.max_tokens) : 1500;
-  const requestBody = {
-    model: body.model,
-    max_tokens: Math.min(maxTokens, MAX_TOKENS_CAP),
+  const requestBody = withAppModel({
     messages: body.messages,
     ...(body.system ? { system: body.system } : {}),
-  };
+  }, { effort: "medium", outputTokens: Math.min(maxTokens, MAX_TOKENS_CAP) });
   // Only the web_search server tool may pass through.
   if (body.tools != null) {
     const onlyWebSearch =
       Array.isArray(body.tools) &&
       body.tools.length === 1 &&
       body.tools.every(
-        (t) => t?.type === WEB_SEARCH_TYPE && t.name === "web_search"
+        (t) => WEB_SEARCH_TYPES.has(t?.type) && t.name === "web_search"
       );
     if (!onlyWebSearch) {
       return sendError(res, 400, "Only the web_search tool is allowed");
     }
     const requestedUses = Number(body.tools[0].max_uses);
-    requestBody.tools = [{ type: WEB_SEARCH_TYPE, name: "web_search", max_uses: Number.isFinite(requestedUses) ? Math.max(1, Math.min(3, Math.floor(requestedUses))) : 3 }];
+    requestBody.tools = [{ type: WEB_SEARCH_TOOL_TYPE, name: "web_search", max_uses: Number.isFinite(requestedUses) ? Math.max(1, Math.min(3, Math.floor(requestedUses))) : 3 }];
   }
 
   // Call Anthropic
-  const deadline = createGenerationDeadline(req, res, 110000);
+  const deadline = createGenerationDeadline(req, res, 170000);
   let response, data, responseParts;
   try {
     ({ response, data, responseParts } = await requestAnthropic(requestBody, apiKey, deadline.signal));

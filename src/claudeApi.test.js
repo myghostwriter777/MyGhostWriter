@@ -36,7 +36,7 @@ describe("Claude generation API", () => {
   test.each([NaN, Infinity, -1, 0])("normalizes invalid token budgets (%s)", async max_tokens => {
     const res = mockResponse();
     await handler(request({ max_tokens }), res);
-    expect(JSON.parse(global.fetch.mock.calls[0][1].body).max_tokens).toBe(1500);
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).max_tokens).toBe(1500 + 4096);
     expect(res.statusCode).toBe(200);
   });
 
@@ -45,8 +45,8 @@ describe("Claude generation API", () => {
     const res = mockResponse();
     await handler(req, res);
     const sent = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(sent.max_tokens).toBe(8192);
-    expect(sent.tools[0].max_uses).toBe(3);
+    expect(sent.max_tokens).toBe(8192 + 4096);
+    expect(sent.tools[0]).toEqual({ type: "web_search_20260318", name: "web_search", max_uses: 3 });
     expect(sent.stream).toBeUndefined();
     expect(sent.thinking).toBeUndefined();
     expect(req.body.max_tokens).toBe(99999.5);
@@ -114,7 +114,7 @@ describe("Claude generation API", () => {
     const res = mockResponse();
     const pending = handler(request(), res);
     await Promise.resolve();
-    jest.advanceTimersByTime(110001);
+    jest.advanceTimersByTime(170001);
     await pending;
     expect(res.statusCode).toBe(504);
     expect(res.body.error.message).toMatch(/too long/i);
@@ -138,5 +138,37 @@ describe("Claude generation API", () => {
     await handler(request(), res);
     expect(res.statusCode).toBe(502);
     expect(res.body.error.message).toBeTruthy();
+  });
+});
+
+describe("Claude generation API model settings", () => {
+  const originalFetch = global.fetch;
+  beforeEach(() => { process.env.ANTHROPIC_API_KEY = "test-key"; global.fetch = jest.fn().mockResolvedValue(providerResponse(answer)); });
+  afterEach(() => { global.fetch = originalFetch; });
+
+  test.each(["claude-opus-5-5", "claude-sonnet-4-6", "claude-sonnet-4-5"])("serves %s requests with Claude Opus 5.5 and refusal fallbacks", async model => {
+    const res = mockResponse();
+    await handler(request({ model }), res);
+    expect(res.statusCode).toBe(200);
+    const [, options] = global.fetch.mock.calls[0];
+    const sent = JSON.parse(options.body);
+    expect(sent.model).toBe("claude-opus-5-5");
+    expect(sent.output_config).toEqual({ effort: "medium" });
+    expect(sent.fallbacks).toBe("default");
+    expect(options.headers["anthropic-beta"]).toBe("server-side-fallback-2026-07-01");
+  });
+
+  test("still rejects models the app never uses", async () => {
+    const res = mockResponse();
+    await handler(request({ model: "claude-fable-5-2" }), res);
+    expect(res.statusCode).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  test("accepts the current web search version from updated clients", async () => {
+    const res = mockResponse();
+    await handler(request({ tools: [{ type: "web_search_20260318", name: "web_search", max_uses: 2 }] }), res);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body).tools).toEqual([{ type: "web_search_20260318", name: "web_search", max_uses: 2 }]);
   });
 });
